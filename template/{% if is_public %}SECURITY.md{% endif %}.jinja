@@ -1,0 +1,34 @@
+# Security Policy
+
+## Supported Versions
+
+Only the latest release receives security fixes.
+
+## Reporting a Vulnerability
+
+Don't open a public issue for a security vulnerability. [Report it privately](https://github.com/{{ github_repo_owner }}/{{ repo_name }}/security/advisories/new) through GitHub's private vulnerability reporting.
+
+The project's owners respond on a best-effort basis.
+{%- if publish_to_pypi %}
+
+## Verifying a Release
+
+Each file on PyPI carries a [PEP 740](https://peps.python.org/pep-0740/) attestation, signed
+through GitHub Actions' trusted publishing, that records the repository and workflow that
+built it. pip and uv don't check it when they install, so to check a file yourself, set its
+name, as PyPI lists it under **Download files**:
+
+```sh
+FILE=<file name>
+```
+
+Then, with [uv](https://docs.astral.sh/uv/) installed, run:
+
+```sh
+uvx pypi-attestations verify pypi --repository https://github.com/{{ github_repo_owner }}/{{ repo_name }} "pypi:$FILE"
+```
+
+It downloads the file and its attestation from PyPI and fails unless this repository built it.
+Each GitHub Release is immutable too; `gh release verify <tag>` checks its tag and assets
+against GitHub's release attestation.
+{%- endif %}

@@ -1,0 +1,113 @@
+[project]
+name = "{{ package_name }}"
+{#- Knope bumps the version on each release; current_knope_version keeps an update from
+    resetting it. #}
+version = "{{ current_knope_version or '0.0.0' }}"
+description = "{{ project_description }}"
+readme = "README.md"
+{#- A copy raises this to the oldest maintained Python, and lists each maintained one
+    in the classifiers; offline, both stay as they are here. #}
+requires-python = ">=3.11"
+{%- if using_mit %}
+license = "MIT"
+license-files = ["LICENSE"]
+{%- endif %}
+authors = [{ name = "{{ author_name }}" }]
+# The 3.X entries list the Python versions PR Validation tests. Monthly Maintenance opens
+# a PR when python.org starts or stops maintaining one, which also keeps requires-python's
+# lower bound at the oldest; see scripts/python_versions.py. A Free Threading entry also
+# tests each free-threaded build; see docs/maintaining/development.md.
+classifiers = [
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
+{%- if free_threading_support | default('None') != 'None' %}
+  "Programming Language :: Python :: Free Threading :: {{ free_threading_support }}",
+{%- endif %}
+]
+dependencies = [{% if cli %}"cyclopts>=5"{% endif %}]
+{%- if using_github %}
+{%- set repo_url = 'https://github.com/' ~ github_repo_owner ~ '/' ~ repo_name %}
+
+# PyPI lists these in the project's sidebar, with an icon for each well-known label
+# (PEP 753).
+[project.urls]
+{%- if releases %}
+Changelog = "{{ repo_url }}/blob/main/CHANGELOG.md"
+{%- endif %}
+Documentation = "{{ docs_url if zensical_ghpages else repo_url ~ '/tree/main/docs' }}"
+{%- if zensical_ghpages %}
+Homepage = "{{ docs_root }}"
+{%- endif %}
+Issues = "{{ repo_url }}/issues"
+Source = "{{ repo_url }}"
+{%- endif %}
+{%- if cli %}
+
+# The command `pip install` puts on PATH.
+[project.scripts]
+{{ package_name | lower | regex_replace('[-_.]+', '-') }} = "{{ package_import_name }}.cli:app"
+{%- endif %}
+
+[dependency-groups]
+{%- if using_github %}
+# pytest-github-actions-annotate-failures marks each failing test on the PR's diff in
+# GitHub Actions, and does nothing elsewhere.
+{%- endif %}
+dev = [
+  "pytest==9.2.0",
+{%- if code_coverage %}
+  "pytest-cov==7.1.0",
+{%- endif %}
+{%- if using_github %}
+  "pytest-github-actions-annotate-failures==0.4.3",
+{%- endif %}
+  "ty==1.5.0",
+]
+
+[build-system]
+requires = ["uv_build==0.14.0"]
+build-backend = "uv_build"
+{%- if code_coverage %}
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:"]
+show_missing = true
+skip_covered = true
+
+[tool.coverage.run]
+# Measures each branch of an if or a loop, not just each line; on Python 3.14 and newer,
+# coverage.py's sys.monitoring core keeps that cheap.
+branch = true
+source_pkgs = ["{{ package_import_name }}"]
+{%- endif %}
+
+[tool.pytest]
+# -ra summarizes every test that didn't pass.{% if code_coverage %} Coverage runs from
+# `mise run test`, not here, so a debugger or a single test runs without it.{% endif %}
+addopts = ["-ra"]
+cache_dir = ".cache/pytest"
+# A warning fails its test, so a deprecation surfaces when it first appears, not when the
+# API is removed. To allow one you can't fix yet, add an entry after "error", since the
+# last match wins, such as "ignore:<message start>:DeprecationWarning:<module>".
+filterwarnings = ["error"]
+minversion = "9.0"
+# Fails on an unknown config key or marker, and on an xfail test that passes.
+strict = true
+testpaths = ["tests"]
+
+[tool.ty.src]
+# scripts/ holds the parent template's tooling, which it checks itself.
+include = ["src", "tests"]
+
+[tool.uv]
+# Resolves only releases at least 7 days old, the same wait Renovate applies, so a
+# malicious release is usually caught and pulled before `uv add` or `uv lock` picks it up.
+# uv.lock records the window, not a date, so it doesn't go stale. To take a newer release,
+# such as a vulnerability fix, add `exclude-newer-package = { <package> = "<today>" }`.
+exclude-newer = "7 days"
+# The first uv that reads a relative exclude-newer.
+required-version = ">=0.9.17"

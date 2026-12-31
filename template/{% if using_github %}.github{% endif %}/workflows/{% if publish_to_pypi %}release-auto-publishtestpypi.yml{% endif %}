@@ -1,0 +1,67 @@
+name: "Release (Auto): Publish to TestPyPI"
+
+# Publishes a development build of each push to main, versioned past the last release
+# (1.2.3 builds as 1.2.4.dev<run number>), so `pip install --pre --index-url
+# https://test.pypi.org/simple/` can try main before it's released. TestPyPI's trusted
+# publisher for this project names this file and the testpypi environment, which only
+# main can deploy to (see .github/settings.yml).
+on:
+  push:
+    branches: [main]
+
+# A run waits for the one uploading before it, and a newer push replaces a run still
+# waiting, since only the newest build matters.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  MISE_ENV: ci
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5
+        with:
+          version: 2026.12.15 # jdx/mise
+      - name: Build and Test
+        shell: bash
+        # test-dist builds, then tests the wheel itself, not src/.
+        run: |
+          mise x -- uv version --bump patch --bump "dev=$GITHUB_RUN_NUMBER" --frozen
+          mise run test-dist
+      - name: Upload Distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: testpypi
+    # The OIDC token is the trusted publishing credential; only this job, which runs no
+    # project code, can request one.
+    permissions:
+      id-token: write
+    steps:
+      - name: Download Distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: dist
+          path: dist/
+      - name: Publish to TestPyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          # A re-run rebuilds the same version, which TestPyPI already has.
+          skip-existing: true

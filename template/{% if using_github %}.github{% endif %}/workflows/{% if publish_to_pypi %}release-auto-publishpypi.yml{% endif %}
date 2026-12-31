@@ -1,0 +1,70 @@
+name: "Release (Auto): Publish to PyPI"
+
+# Release (Auto): Publish Release dispatches this on each release's tag, prereleases
+# included: a release the default GITHUB_TOKEN creates fires no `release` event. A
+# manual run on a release tag publishes it again, such as after a failed upload. PyPI's
+# trusted publisher for this project names this file and the pypi environment, which
+# only a v* tag can deploy to (see .github/settings.yml).
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  MISE_ENV: ci
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Require a Release Tag
+        if: github.ref_type != 'tag' || !startsWith(github.ref_name, 'v')
+        shell: bash
+        run: |
+          echo "::error::Run this on a release tag (v<version>), not '$GITHUB_REF_NAME'."
+          exit 1
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5
+        with:
+          version: 2026.12.15 # jdx/mise
+      - name: Build and Test
+        shell: bash
+        # Knope tags a prerelease without committing its version bump, so the version
+        # comes from the tag; uv writes it in PEP 440's form (1.0.0-rc.0 becomes
+        # 1.0.0rc0). test-dist builds, then tests the wheel itself, since PyPI never
+        # takes a corrected file for a version once it's out.
+        run: |
+          mise x -- uv version "${GITHUB_REF_NAME#v}" --frozen
+          mise run test-dist
+      - name: Upload Distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: pypi
+    # The OIDC token is the trusted publishing credential; only this job, which runs no
+    # project code, can request one.
+    permissions:
+      id-token: write
+    steps:
+      - name: Download Distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: dist
+          path: dist/
+      - name: Publish to PyPI
+        # Signs and uploads a PEP 740 attestation for each file too.
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

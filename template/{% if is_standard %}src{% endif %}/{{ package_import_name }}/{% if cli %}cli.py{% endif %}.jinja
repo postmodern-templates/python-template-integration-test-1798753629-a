@@ -1,0 +1,22 @@
+"""The {{ project_name }} command-line interface."""
+
+from cyclopts import App
+
+from {{ package_import_name }} import __version__
+
+app = App(
+    name="{{ package_name | lower | regex_replace('[-_.]+', '-') }}",
+    help="{{ project_description }}",
+    version=__version__,
+)
+
+
+@app.command
+def hello(name: str = "world") -> None:
+    """Print a greeting.
+
+    Args:
+        name: Who to greet.
+
+    """
+    print(f"Hello, {name}!")
